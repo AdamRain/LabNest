@@ -1,5 +1,6 @@
 import { t, h, locale } from './i18n.mjs';
 import { renderPlanRich } from './rich-text.mjs';
+import { renderWeeklyMarkdown } from './weekly-markdown.mjs';
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const obligationLabels = { required: '应交', exempt: '按人设置免交', leave: '请假免交', ineligible: '无需提交' };
@@ -45,8 +46,24 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
     return Object.hasOwn(reportNotices, key) ? h`<p class="flash flash--notice" role="status">${t(reportNotices[key])}</p>` : '';
   }
 
-  function textField(title, body) {
-    return h`<div><h3>${title}</h3>${body ? h`<p class="article-body">${e(body)}</p>` : h`<p class="field-note">未填写</p>`}</div>`;
+  function reportText(body, markdown) {
+    if (!body) return h`<p class="field-note">未填写</p>`;
+    return markdown ? h`<div class="weekly-markdown">${renderWeeklyMarkdown(body)}</div>`
+      : h`<p class="article-body">${e(body)}</p>`;
+  }
+
+  function textField(title, body, markdown = false) {
+    return h`<div><h3>${title}</h3>${reportText(body, markdown)}</div>`;
+  }
+
+  function markdownPreview({ plan, reading, experiments, difficulties, progress }) {
+    return h`<div class="stack weekly-preview-sections">
+      <div><h3>工作计划</h3>${plan ? reportText(plan, true) : h`<p class="field-note" data-weekly-preview-empty-plan>未填写</p>`}<div class="weekly-rich-content" data-weekly-preview-images hidden></div></div>
+      ${textField(t('论文学习'), reading, true)}
+      ${textField(t('实验进展'), experiments, true)}
+      ${textField(t('遇到的困难与需要的帮助'), difficulties, true)}
+      ${progress ? textField(t('个人课题进展'), progress, true) : ''}
+    </div>`;
   }
 
   function attachmentLink(state, attachment) {
@@ -68,14 +85,24 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
       const original = index === report.versions.length - 1;
       const title = original ? t('首次提交') : t('第 {version} 版', { version: report.versions.length - index });
       const topic = version.relatedTopic;
+      const markdown = version.textFormat === 'markdown';
+      const richPlan = version.planRich ? renderPlanRich(version.planRich, {
+        imagePrefix: ['admin', 'teacher'].includes(state.user?.role) ? '/teacher' : '/student'
+      }) : '';
+      let plan;
+      if (markdown && version.planMarkdown) plan = reportText(version.planMarkdown, true);
+      else if (!richPlan && version.plan?.length) plan = h`<ul>${version.plan.map((item) => h`<li>${e(item)}</li>`).join('')}</ul>`;
+      else if (!richPlan) plan = reportText('', false);
+      const topicHeading = topic ? e(`${topic.title}（${t(topic.stage)}）`) : '';
       return h`<details class="weekly-version" ${index === 0 ? 'open' : ''}>
         <summary><span>${title}${index === 0 ? h`<span class="badge">当前版本</span>` : ''}</span><time>${timeLabel(version.at)}</time></summary>
         <div class="stack weekly-version-body">
-          <div><h3>工作计划</h3>${version.planRich ? h`<div class="weekly-rich-content">${renderPlanRich(version.planRich, { imagePrefix: ['admin', 'teacher'].includes(state.user?.role) ? '/teacher' : '/student' })}</div>` : version.plan?.length ? h`<ul>${version.plan.map((item) => h`<li>${e(item)}</li>`).join('')}</ul>` : h`<p class="field-note">未填写</p>`}</div>
-          ${textField(t('论文学习'), version.reading)}
-          ${textField(t('实验进展'), version.experiments)}
-          ${textField(t('遇到的困难与需要的帮助'), version.difficulties)}
-          ${topic ? textField(t('课题进展'), h`${topic.title}（${t(topic.stage)}）\n${topic.text}`) : ''}
+          <div><h3>工作计划</h3>${plan ?? ''}${richPlan ? h`<div class="weekly-rich-content">${richPlan}</div>` : ''}</div>
+          ${textField(t('论文学习'), version.reading, markdown)}
+          ${textField(t('实验进展'), version.experiments, markdown)}
+          ${textField(t('遇到的困难与需要的帮助'), version.difficulties, markdown)}
+          ${topic && markdown ? h`<div><h3>课题进展</h3><p class="field-note">${topicHeading}</p>${reportText(topic.text, true)}</div>`
+            : topic ? textField(t('课题进展'), h`${topic.title}（${t(topic.stage)}）\n${topic.text}`) : ''}
           <div><h3>附件</h3>${attachmentList(state, version.attachments)}</div>
         </div>
       </details>`;
@@ -88,6 +115,8 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
     }
     const report = summary.report;
     const draft = report?.latestVersion ?? report?.draft;
+    const markdown = (values ? values.textFormat : draft?.textFormat) === 'markdown';
+    const planSource = values?.plan ?? (markdown ? draft?.planMarkdown : draft?.plan?.join('\n')) ?? '';
     const savedTopic = draft?.relatedTopic;
     const currentTopicId = values?.topicId ?? String(savedTopic?.id ?? '');
     const listed = choices.some((item) => String(item.id) === currentTopicId);
@@ -98,17 +127,41 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
     const share = kind => h`<label class="weekly-share-choice"><input type="checkbox" name="shareKind" value="${kind}"${shared.has(kind) ? ' checked' : ''}>发布到同学动态</label>`;
     let rich;
     try { rich = values?.planRich ? JSON.parse(values.planRich) : draft?.planRich; } catch { /* Keep the plain textarea available after an invalid submission. */ }
+    if (markdown && Array.isArray(rich?.blocks)) {
+      rich = { version: 1, blocks: rich.blocks.filter(block => block?.type === 'image' && block.attachmentId && (!retained || retained.has(String(block.attachmentId)))) };
+    }
     return h`<form class="stack weekly-editor" action="/student/weekly" method="post" enctype="multipart/form-data">
       ${token(state)}
       <input type="hidden" name="week" value="${week}">
       <input type="hidden" name="revision" value="${report?.revision ?? 0}">
       <input type="hidden" name="publicationControls" value="1">
-      <input type="hidden" name="richEditor" value="0">
+      <input type="hidden" name="richEditor" value="${markdown && rich?.blocks?.length ? '1' : '0'}">
       <input type="hidden" name="planRich" value="${e(JSON.stringify(rich ?? { version: 1, blocks: [] }))}">
+      <div class="weekly-format-controls">
+        <label for="weekly-text-format">周报格式<select id="weekly-text-format" name="textFormat" aria-describedby="weekly-format-note">
+          <option value="plain"${markdown ? '' : ' selected'}>图文编辑</option>
+          <option value="markdown"${markdown ? ' selected' : ''}>Markdown</option>
+        </select></label>
+        <button class="button button--quiet" type="button" data-weekly-preview-toggle aria-controls="weekly-markdown-preview" aria-expanded="false" hidden>
+          <span data-preview-label>预览 Markdown</span><span data-edit-label hidden>返回编辑</span>
+        </button>
+        <p class="field-note" id="weekly-format-note">选择 Markdown 后，周报的文字分项都可使用标题、列表、表格和代码块。</p>
+        <p class="field-note weekly-editor-feedback" data-weekly-preview-status role="status"></p>
+      </div>
+      <section class="stack weekly-markdown-preview" id="weekly-markdown-preview" data-weekly-preview hidden tabindex="-1" aria-labelledby="weekly-preview-heading">
+        <h2 id="weekly-preview-heading">周报预览</h2>
+        <div data-weekly-preview-content></div>
+      </section>
+      <div class="stack weekly-writing-fields" data-weekly-writing>
       <div class="weekly-plan-field">
         <div class="weekly-field-heading"><label for="weekly-plan">工作计划</label>${share('plan')}</div>
-        <p class="field-note" id="weekly-plan-note">每行填写一项，下周可逐项勾选完成情况。支持粘贴图片，图片计入附件数量。</p>
-        <textarea id="weekly-plan" name="plan" rows="4" maxlength="2000" placeholder="填写接下来的工作安排">${e(values?.plan ?? draft?.plan?.join('\n') ?? '')}</textarea>
+        <p class="field-note" id="weekly-plan-note"${markdown ? ' hidden' : ''}>每行填写一项，下周可逐项勾选完成情况。支持粘贴图片，图片计入附件数量。</p>
+        <p class="field-note" id="weekly-plan-markdown-note"${markdown ? '' : ' hidden'}>可用 - 开头列出任务，下周逐项勾选。插入的图片显示在计划末尾。</p>
+        <textarea id="weekly-plan" name="plan" rows="4" maxlength="2000" placeholder="填写接下来的工作安排" aria-describedby="${markdown ? 'weekly-plan-markdown-note' : 'weekly-plan-note'}">${markdown ? '\n' : ''}${e(planSource)}</textarea>
+        <div class="weekly-markdown-media" data-weekly-markdown-media hidden>
+          <button class="button button--quiet" type="button" data-weekly-markdown-image>插入图片</button>
+          <div class="weekly-rich-content weekly-markdown-images" data-weekly-markdown-images></div>
+        </div>
         <div class="weekly-rich-shell" data-rich-shell hidden>
           <div class="weekly-rich-toolbar" role="toolbar" aria-label="工作计划格式">
             <button type="button" data-rich-command="bold" aria-label="粗体" title="粗体（Ctrl/⌘ B）"><strong>B</strong></button>
@@ -126,10 +179,10 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
         <p class="field-note weekly-editor-feedback" data-rich-feedback role="status" aria-live="polite"></p>
       </div>
       <div class="weekly-progress-fields">
-        <div class="weekly-text-field"><div class="weekly-field-heading"><label for="weekly-reading">论文学习</label>${share('reading')}</div><textarea id="weekly-reading" name="reading" rows="5" maxlength="2000" placeholder="阅读了什么，有哪些收获">${e(values?.reading ?? draft?.reading ?? '')}</textarea></div>
-        <div class="weekly-text-field"><div class="weekly-field-heading"><label for="weekly-experiments">实验进展</label>${share('experiments')}</div><textarea id="weekly-experiments" name="experiments" rows="5" maxlength="2000" placeholder="本周完成的工作、实验结果与分析">${e(values?.experiments ?? draft?.experiments ?? '')}</textarea></div>
+        <div class="weekly-text-field"><div class="weekly-field-heading"><label for="weekly-reading">论文学习</label>${share('reading')}</div><textarea id="weekly-reading" name="reading" rows="5" maxlength="2000" placeholder="阅读了什么，有哪些收获">${markdown ? '\n' : ''}${e(values?.reading ?? draft?.reading ?? '')}</textarea></div>
+        <div class="weekly-text-field"><div class="weekly-field-heading"><label for="weekly-experiments">实验进展</label>${share('experiments')}</div><textarea id="weekly-experiments" name="experiments" rows="5" maxlength="2000" placeholder="本周完成的工作、实验结果与分析">${markdown ? '\n' : ''}${e(values?.experiments ?? draft?.experiments ?? '')}</textarea></div>
       </div>
-      <div class="weekly-text-field weekly-help-field"><div class="weekly-field-heading"><label for="weekly-difficulties">遇到的困难与需要的帮助</label>${share('difficulties')}</div><p class="field-note">可写清问题、已尝试的方法，以及希望老师或同学协助的内容。勾选后，同学可以在动态里回复。</p><textarea id="weekly-difficulties" name="difficulties" rows="3" maxlength="3000" placeholder="没有困难时可留空">${e(values?.difficulties ?? draft?.difficulties ?? '')}</textarea></div>
+      <div class="weekly-text-field weekly-help-field"><div class="weekly-field-heading"><label for="weekly-difficulties">遇到的困难与需要的帮助</label>${share('difficulties')}</div><p class="field-note">可写清问题、已尝试的方法，以及希望老师或同学协助的内容。勾选后，同学可以在动态里回复。</p><textarea id="weekly-difficulties" name="difficulties" rows="3" maxlength="3000" placeholder="没有困难时可留空">${markdown ? '\n' : ''}${e(values?.difficulties ?? draft?.difficulties ?? '')}</textarea></div>
       <p class="field-note">勾选内容会在提交周报后发布给实验室同学；保存草稿不会发布。取消勾选并提交可撤回对应动态。</p>
       ${choices.length || currentTopicId ? h`<label>关联课题
         <select name="topicId"><option value="">不关联</option>
@@ -137,8 +190,9 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
           ${choices.map(({ id, title, stage }) => h`<option value="${id}"${String(id) === currentTopicId ? ' selected' : ''}>${e(title)}（${e(t(stage))}）</option>`).join('')}
         </select>
       </label>
-      <label>个人课题进展<textarea name="progress" rows="3" maxlength="1200">${e(values?.progress ?? savedTopic?.text ?? '')}</textarea></label>
+      <label>个人课题进展<textarea name="progress" rows="3" maxlength="1200">${markdown ? '\n' : ''}${e(values?.progress ?? savedTopic?.text ?? '')}</textarea></label>
       <p class="field-note">课题负责人可查看你提交的课题进展片段。</p>` : ''}
+      </div>
       <fieldset class="weekly-upload-field">
         <legend>附件</legend>
         ${values?.uploadNeedsRetry ? h`<p class="flash flash--notice" role="status">本次新选择的附件尚未保存，请重新选择并插入图片。填写的文字和原有附件仍然保留。</p>` : ''}
@@ -317,5 +371,5 @@ export function weeklyViews({ layout, escapeHtml: e, token }, leaveReasons) {
       </div>`);
   }
 
-  return { student, teacher, detail };
+  return { student, teacher, detail, markdownPreview };
 }

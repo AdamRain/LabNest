@@ -37,5 +37,11 @@
   "附件已添加。": "Attachment added.",
   "请填写完整的 HTTP 或 HTTPS 网址。": "Enter a complete HTTP or HTTPS URL.",
   "第 {slide} 张，共 {total} 张。": "Image {slide} of {total}.",
-  "切换语言会重新载入页面，尚未保存的内容可能丢失。是否继续？": "Changing language reloads this page. Unsaved changes may be lost. Continue?"
+  "切换语言会重新载入页面，尚未保存的内容可能丢失。是否继续？": "Changing language reloads this page. Unsaved changes may be lost. Continue?",
+  "预览 Markdown": "Preview Markdown",
+  "返回编辑": "Back to editing",
+  "正在生成预览…": "Preparing preview…",
+  "暂时无法预览，请检查内容后重试。": "Preview unavailable. Check the content and try again.",
+  "已保留 Markdown 原文，图文模式会将它作为普通文字。": "The Markdown source is preserved as plain text in rich text mode.",
+  "工作计划最多填写 2000 个字符。": "The work plan is limited to 2,000 characters."
 }

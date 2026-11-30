@@ -8,10 +8,24 @@ const translateWeeklyEditor = (message, params = {}) => window.LabI18n?.t(messag
   const editor = shell?.querySelector('[data-rich-input]'), fileInput = form.elements.attachments;
   if (!textarea || !editor || !fileInput) return;
   const feedback = form.querySelector('[data-rich-feedback]');
+  const format = form.elements.textFormat;
+  const writing = form.querySelector('[data-weekly-writing]');
+  const preview = form.querySelector('[data-weekly-preview]');
+  const previewContent = form.querySelector('[data-weekly-preview-content]');
+  const previewButton = form.querySelector('[data-weekly-preview-toggle]');
+  const previewStatus = form.querySelector('[data-weekly-preview-status]');
+  const markdownMedia = form.querySelector('[data-weekly-markdown-media]');
+  const markdownImages = form.querySelector('[data-weekly-markdown-images]');
+  const richNote = document.getElementById('weekly-plan-note');
+  const markdownNote = document.getElementById('weekly-plan-markdown-note');
   let selectedRange = null, fileSequence = 0;
+  let activeFormat = format.value;
+  let initialMarkdown = null, recentMarkdown = null, recentPlain = null;
+  let previewRequest = null;
   const staged = [], urls = new Set();
   const imageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
   const notify = message => { feedback.textContent = translateWeeklyEditor(message); };
+  const isMarkdown = () => activeFormat === 'markdown';
   const checkCount = () => {
     if (form.querySelectorAll('input[name="retainedAttachment"]:checked').length + staged.length > 5) throw new Error('每份周报最多保留 5 个附件，请先移除文件或取消保留。');
   };
@@ -79,11 +93,154 @@ const translateWeeklyEditor = (message, params = {}) => window.LabI18n?.t(messag
   }
   function sync() {
     const value = documentValue();
+    if (isMarkdown()) {
+      if (textarea.value.length > 2000) throw new Error('工作计划最多填写 2000 个字符。');
+      form.elements.planRich.value = JSON.stringify({ version: 1, blocks: value.blocks.filter(block => block.type === 'image') });
+      return;
+    }
     const lines = value.blocks.filter(block => block.type !== 'image').map(block => block.runs.map(run => run.text).join('').trim()).filter(Boolean);
     if (lines.length > 15 || lines.join('\n').length > 2000) throw new Error('工作计划最多填写 15 项、2000 个字符。');
     form.elements.planRich.value = JSON.stringify(value);
     textarea.value = lines.join('\n');
   }
+  const plainSnapshot = value => JSON.stringify(value.blocks.filter(block => block.type !== 'image'));
+  function richSource(value) {
+    let previous = null;
+    return value.blocks.filter(block => block.type !== 'image').map(block => {
+      const prefix = block.type === 'bullet' ? '- ' : block.type === 'number' ? '1. ' : '';
+      const separator = previous && previous !== block.type ? '\n' : '';
+      previous = block.type;
+      const text = block.runs.map(run => {
+        if (!run.bold && !run.italic && !run.href) return run.text;
+        const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(run.text);
+        const [, leading, core, trailing] = match;
+        if (!core) return run.text;
+        const mark = run.bold && run.italic ? '***' : run.bold ? '**' : run.italic ? '*' : '';
+        const escaped = core.replace(/[\\*_[\]`<>]/g, '\\$&');
+        const marked = mark + escaped + mark;
+        return leading + (run.href ? '[' + marked + '](<' + run.href + '>)' : marked) + trailing;
+      }).join('');
+      return separator + prefix + text;
+    }).join('\n');
+  }
+  function planImages() {
+    return [...editor.querySelectorAll('img[data-attachment-id], img[data-upload-key]')];
+  }
+  function renderPlanImages(target) {
+    const images = planImages();
+    target.replaceChildren(...images.map(image => {
+      const figure = document.createElement('figure');
+      figure.append(image.cloneNode());
+      return figure;
+    }));
+    target.hidden = !images.length;
+    return images.length;
+  }
+  function refreshMarkdownImages() {
+    if (!isMarkdown()) return;
+    renderPlanImages(markdownImages);
+    const previewImages = previewContent.querySelector('[data-weekly-preview-images]');
+    if (previewImages) {
+      const hasImages = renderPlanImages(previewImages);
+      const empty = previewContent.querySelector('[data-weekly-preview-empty-plan]');
+      if (empty) empty.hidden = !!hasImages;
+    }
+  }
+  function fillRichPlan(source) {
+    const paragraphs = source ? source.split('\n').map(line => {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = line;
+      return paragraph;
+    }) : [];
+    const figures = planImages().map(image => {
+      const figure = document.createElement('figure');
+      figure.append(image);
+      return figure;
+    });
+    editor.replaceChildren(...paragraphs, ...figures);
+    selectedRange = null;
+  }
+  function setPreview(open) {
+    writing.hidden = open;
+    preview.hidden = !open;
+    previewButton.setAttribute('aria-expanded', String(open));
+    previewButton.querySelector('[data-preview-label]').hidden = open;
+    previewButton.querySelector('[data-edit-label]').hidden = !open;
+  }
+  function showFormat() {
+    const markdown = isMarkdown();
+    textarea.hidden = !markdown;
+    textarea.setAttribute('aria-describedby', markdown ? markdownNote.id : richNote.id);
+    shell.hidden = richNote.hidden = markdown;
+    markdownNote.hidden = markdownMedia.hidden = previewButton.hidden = !markdown;
+    refreshMarkdownImages();
+  }
+  format.addEventListener('change', () => {
+    previewRequest?.abort();
+    previewRequest = null;
+    previewButton.disabled = false;
+    previewStatus.textContent = '';
+    setPreview(false);
+    notify('');
+    try {
+      if (format.value === 'markdown') {
+        const value = documentValue();
+        textarea.value = recentPlain === plainSnapshot(value) ? recentMarkdown : richSource(value);
+        initialMarkdown = textarea.value;
+      } else if (initialMarkdown === null || textarea.value !== initialMarkdown) {
+        recentMarkdown = textarea.value;
+        fillRichPlan(recentMarkdown);
+        recentPlain = plainSnapshot(documentValue());
+        notify('已保留 Markdown 原文，图文模式会将它作为普通文字。');
+      }
+      activeFormat = format.value;
+      showFormat();
+      sync();
+    } catch (error) {
+      format.value = activeFormat;
+      notify(error.message);
+    }
+  });
+  function previewFields() {
+    const params = new URLSearchParams();
+    for (const name of ['csrf', 'plan', 'reading', 'experiments', 'difficulties', 'progress']) {
+      params.set(name, form.elements.namedItem(name)?.value ?? '');
+    }
+    return params;
+  }
+  previewButton.addEventListener('click', async () => {
+    if (!preview.hidden) {
+      setPreview(false);
+      textarea.focus();
+      return;
+    }
+    const request = new AbortController();
+    const params = previewFields();
+    previewRequest = request;
+    previewButton.disabled = true;
+    previewStatus.textContent = translateWeeklyEditor('正在生成预览…');
+    try {
+      const response = await fetch('/student/weekly/markdown-preview', {
+        method: 'POST', body: params, redirect: 'error', signal: request.signal
+      });
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) throw new Error('Preview unavailable');
+      const fragment = await response.text();
+      if (request.signal.aborted || params.toString() !== previewFields().toString()) return;
+      // The authenticated endpoint returns only the server-rendered preview fragment.
+      previewContent.innerHTML = fragment;
+      refreshMarkdownImages();
+      setPreview(true);
+      preview.focus();
+    } catch {
+      if (!request.signal.aborted) previewStatus.textContent = translateWeeklyEditor('暂时无法预览，请检查内容后重试。');
+    } finally {
+      if (previewRequest === request) {
+        previewRequest = null;
+        previewButton.disabled = false;
+        if (previewStatus.textContent === translateWeeklyEditor('正在生成预览…')) previewStatus.textContent = '';
+      }
+    }
+  });
   function syncFiles() {
     const transfer = new DataTransfer(); staged.forEach(item => transfer.items.add(item.file)); fileInput.files = transfer.files;
     fileList.replaceChildren();
@@ -95,7 +252,8 @@ const translateWeeklyEditor = (message, params = {}) => window.LabI18n?.t(messag
         const index = staged.indexOf(item); if (index >= 0) staged.splice(index, 1);
         editor.querySelectorAll('img[data-upload-key]').forEach(image => { if (image.dataset.uploadKey === item.key) image.remove(); });
         if (item.url) { URL.revokeObjectURL(item.url); urls.delete(item.url); }
-        syncFiles(); try { sync(); } catch (error) { notify(error.message); }
+        syncFiles(); refreshMarkdownImages();
+        try { sync(); notify(''); } catch (error) { notify(error.message); }
       });
       row.append(name, remove); fileList.append(row);
     }
@@ -111,16 +269,20 @@ const translateWeeklyEditor = (message, params = {}) => window.LabI18n?.t(messag
         const figure = document.createElement('figure'), image = document.createElement('img');
         item.url = URL.createObjectURL(file); urls.add(item.url);
         image.src = item.url; image.alt = translateWeeklyEditor('工作计划插图'); image.dataset.uploadKey = item.key;
-        figure.append(image); insert(figure);
+        figure.append(image);
+        if (isMarkdown()) editor.append(figure);
+        else insert(figure);
       }
     }
-    syncFiles(); try { sync(); notify(inline ? '图片已插入，保存周报时一并上传。' : '附件已添加。'); } catch (error) { notify(error.message); }
+    syncFiles(); refreshMarkdownImages();
+    try { sync(); notify(inline ? '图片已插入，保存周报时一并上传。' : '附件已添加。'); } catch (error) { notify(error.message); }
   }
   const fileList = document.createElement('div'); fileList.className = 'weekly-staged-files'; fileInput.closest('label').after(fileList);
   const imagePicker = document.createElement('input'); imagePicker.type = 'file'; imagePicker.accept = 'image/jpeg,image/png,image/gif,image/webp'; imagePicker.multiple = true; imagePicker.hidden = true; shell.append(imagePicker);
   imagePicker.addEventListener('change', () => { stage(Array.from(imagePicker.files), true); imagePicker.value = ''; });
   fileInput.addEventListener('change', () => stage(Array.from(fileInput.files), false));
   shell.querySelector('[data-rich-image]').addEventListener('click', () => imagePicker.click());
+  form.querySelector('[data-weekly-markdown-image]').addEventListener('click', () => imagePicker.click());
   shell.querySelectorAll('[data-rich-command]').forEach(button => {
     button.addEventListener('mousedown', event => event.preventDefault());
     button.addEventListener('click', () => {
@@ -150,22 +312,35 @@ const translateWeeklyEditor = (message, params = {}) => window.LabI18n?.t(messag
     document.execCommand('insertText', false, text);
     remember(); try { sync(); } catch (error) { notify(error.message); }
   });
+  textarea.addEventListener('paste', event => {
+    if (!isMarkdown()) return;
+    const images = Array.from(event.clipboardData?.files ?? []);
+    if (!images.length) return;
+    event.preventDefault();
+    stage(images, true);
+  });
   editor.addEventListener('drop', event => { event.preventDefault(); remember(); const files = Array.from(event.dataTransfer?.files ?? []); if (files.length) stage(files, true); });
   editor.addEventListener('dragover', event => event.preventDefault());
   editor.addEventListener('input', () => { remember(); try { sync(); notify(''); } catch (error) { notify(error.message); } });
   editor.addEventListener('keyup', remember); editor.addEventListener('mouseup', remember); editor.addEventListener('focus', remember);
   form.querySelectorAll('input[name="retainedAttachment"]').forEach(input => input.addEventListener('change', () => {
     if (!input.checked) editor.querySelectorAll('img[data-attachment-id]').forEach(image => { if (image.dataset.attachmentId === input.value) image.remove(); });
+    refreshMarkdownImages();
     try { checkCount(); sync(); notify(''); } catch (error) { notify(error.message); }
   }));
   form.addEventListener('submit', event => {
     try { checkCount(); sync(); syncFiles(); }
-    catch (error) { event.preventDefault(); notify(error.message); editor.focus(); }
+    catch (error) {
+      event.preventDefault(); setPreview(false); notify(error.message);
+      if (isMarkdown()) textarea.focus();
+      else editor.focus();
+    }
   });
-  if (!editor.textContent.trim() && !editor.querySelector('img') && textarea.value) {
-    editor.replaceChildren(...textarea.value.split(/\r?\n/).map(line => { const paragraph = document.createElement('p'); paragraph.textContent = line; return paragraph; }));
-  }
-  textarea.hidden = true; shell.hidden = false; form.elements.richEditor.value = '1';
-  form.querySelector('label[for="weekly-plan"]').addEventListener('click', event => { event.preventDefault(); editor.focus(); });
+  if (!isMarkdown() && !editor.textContent.trim() && textarea.value) fillRichPlan(textarea.value);
+  form.elements.richEditor.value = '1';
+  showFormat();
+  form.querySelector('label[for="weekly-plan"]').addEventListener('click', event => {
+    if (!isMarkdown()) { event.preventDefault(); editor.focus(); }
+  });
   window.addEventListener('pagehide', () => urls.forEach(url => URL.revokeObjectURL(url)));
 })();

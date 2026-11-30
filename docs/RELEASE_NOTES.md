@@ -1,34 +1,17 @@
-# 研栖 · LabNest v0.6.0
+# 研栖 · LabNest v0.7.0
 
-发布于 2026-11-16。在 v0.5.0 基础上新增中英文界面和可复制的安装任务模板。
+## 周报支持 Markdown 正文
 
-## 本次更新
+- 学生可在「周报格式」选择 Markdown，使用标题、列表、粗体、表格、链接和代码块，填写时可预览整份周报。
+- 保存草稿或提交时保留 Markdown 源文。再次编辑可继续修改，教师详情和学生历史版本会显示排版后的内容。
+- 保留原有图文编辑和插图功能。Markdown 工作计划中的任务可在下一周勾选，标题、表格和代码块不会计入任务。
+- 中文和英文界面均提供格式选择与预览入口。中英文 README 和使用手册已补充操作步骤。
 
-- 登录、注册、管理员、教师及学生工作台、周报、讨论、日历、课题、培养管理、门户和个人主页支持中文与英文。
-- 在「外观」旁增加独立 English / 中文按钮，记住浏览器选择，保留当前页面和筛选条件。
-- 用户填写的文字与表单业务值保留原文；按请求隔离语言，避免不同用户相互影响。
-- 切换语言前保护尚未保存的表单修改，包含编辑器图片粘贴、格式操作和失败提交场景。
-- 新增完整英文 README；两份 README 在快速体验后提供中英文安装提示词入口。
-- 源码压缩包包含中英文 README、安装提示词、部署说明及虚构 Demo。
+从 v0.6.0 升级时，先备份并按部署说明更新代码和依赖，运行 `npm ci` 后重启服务。现有周报和附件继续使用原数据库，本次无需迁移数据库结构。
 
-## 提供的功能
+## Markdown weekly reports
 
-- 实验室公开门户、新闻、研究方向、成果与成员介绍。
-- 管理员、教师、学生角色；注册审核、主副导师分配及指导关系范围内的数据访问。
-- 周报草稿、持续修订、历史版本、图文计划、附件及困难求助分享。
-- 师生动态讨论、嵌套回复、个人与团队日历、会议订阅。
-- 学生档案、论文课题、毕业任务、实习与站内通知。
-- 独立个人主页及 PDF、Word 简历导出。
-- 六种主题色、明暗模式、跟随系统、磨砂玻璃界面和首次使用指引。
-
-## 开源发布整理
-
-从源码文件白名单构建，不从任何运行数据库导出。提供从零创建的虚构 Demo、独立的本机启动入口、完整中文使用手册和真实界面截图。使用通用研栖品牌，移除原运行实例的机构标识、私有路径、联系方式和部署记录，保留第三方许可证。
-
-发布附件只含源码、锁文件、示例配置、Demo 生成资料、截图和文档；不含已生成的数据库、依赖目录、邮件配置、证书、运行日志和本机历史。首次运行 `npm ci`，随后运行 `npm run demo` 即可生成演示数据。
-
-## 运行要求
-
-Node.js 24+。Demo 默认地址 `http://127.0.0.1:4180/`；自己的空库默认地址 `http://127.0.0.1:4173/`。对外部署采用 HTTPS，参照部署说明。
-
-Demo 会议和成果均为虚构示例；项目当前采用单实例 SQLite 存储，不提供分布式部署方案。
+- Students can choose **Markdown** under **Report format** and preview headings, lists, tables, links, and code blocks before saving.
+- Drafts and revisions keep the source text. Teachers and students reviewing a version see the formatted report.
+- Rich text editing and inline image uploads remain available. Markdown plan items still appear in the next week's task checklist.
+- The new controls are available in Chinese and English. Follow the deployment guide to back up your data and install dependencies with `npm ci` before restarting. No database schema migration is required.

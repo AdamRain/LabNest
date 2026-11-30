@@ -21,7 +21,7 @@
 
 ## npm 依赖
 
-`docx`、`nodemailer`、`pdfkit` 及其依赖由 `package-lock.json` 固定版本，使用 `npm ci` 安装。发布包不包含 `node_modules`；各包的许可证随依赖安装保留。本项目未把依赖重新声明为 MIT。
+`docx`、`markdown-it`、`nodemailer`、`pdfkit` 及其依赖由 `package-lock.json` 固定版本，使用 `npm ci` 安装。发布包不包含 `node_modules`，各包的许可证随依赖安装保留。本项目的 MIT 许可证适用于原创代码。
 
 ## Demo 内容及标识
 

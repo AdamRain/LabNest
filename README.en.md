@@ -21,7 +21,7 @@ The application uses Node.js, SQLite, and server-rendered pages, with plain Java
 | --- | --- |
 | Public website | News, research areas, results, team introductions, and a replaceable system logo; optional public homepage |
 | Users and supervisors | Administrator approval of teachers, user management, and primary/co-supervisor assignments; internal information stays unavailable to students awaiting approval |
-| Weekly reports and plans | Drafts, revisions after submission, version history, formatted plans with images, task checklists, paper reading, experiments, and requests for help |
+| Weekly reports and plans | Rich text or Markdown editing, formatted previews, inline images, attachments, and task checklists. Save drafts and keep a version history when revising reports. |
 | Team discussions | Students choose which report sections to share; threaded replies; teachers view and reply to posts from students they supervise |
 | Calendars and reminders | Month view, notes for each day, personal tasks, and conference deadlines; create, edit, delete, and manually sync ICS subscriptions |
 | Training and records | Review of student details, research topics, graduation tasks, graduate internships, lab results, and internal notifications |
@@ -61,7 +61,7 @@ npm run demo -- --port 4181
 
 ### Suggested walkthrough
 
-1. Sign in as a student and open **Weekly reports & leave**. Explore formatted plans, attachments, and version history; select a request for help to share, then submit.
+1. Sign in as a student and open **Weekly reports & leave**. Set **Report format** to **Markdown**, enter a heading or list, and click **Preview Markdown**. Save a draft, or select the sections you want to share and submit the report.
 2. Sign in as another student. Open **Weekly activity** to read and reply to that request.
 3. Sign in as a teacher to view statistics, pending actions, student activity, and the student's report. Primary and co-supervisors access students according to their assignments.
 4. Sign in as an administrator to review pending users and supervisor assignments. User management permission does not grant access to teachers' business pages.

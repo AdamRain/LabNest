@@ -461,7 +461,9 @@ export function createLabServer({ db, options = {}, secureCookies = false, cooki
       const guest = getCookie(request, formCookie);
       const upload = url.pathname === '/student/photo' ? 'photo' : url.pathname === '/student/weekly' ? 'weekly'
         : url.pathname === '/teacher/portal/logo' ? 'logo' : '';
-      const fields = method === 'POST' ? await readForm(request, upload) : new URLSearchParams();
+      // Percent encoding can take up to nine bytes per Markdown source character.
+      const formLimit = url.pathname === '/student/weekly/markdown-preview' ? 128 * 1024 : maxBody;
+      const fields = method === 'POST' ? await readForm(request, upload, formLimit) : new URLSearchParams();
       const form = Object.fromEntries(fields);
       form.activities = fields.getAll('activities');
       const user = session ? accounts.findSession(session) : null;
@@ -541,7 +543,7 @@ async function tryForm({ response, state, form, id }, render, action) {
   }
 }
 
-async function readForm(request, upload) {
+async function readForm(request, upload, urlencodedLimit) {
   const type = request.headers['content-type'] ?? '';
   const multipart = /^multipart\/form-data;/i.test(type);
   const urlencoded = /^application\/x-www-form-urlencoded(?:;|$)/i.test(type);
@@ -549,7 +551,7 @@ async function readForm(request, upload) {
     throw httpError(415, '无法读取表单，请返回页面重新提交。');
   }
 
-  const limit = multipart ? (upload === 'weekly' ? attachmentLimit * maxWeeklyAttachments : photoLimit) + maxBody : maxBody;
+  const limit = multipart ? (upload === 'weekly' ? attachmentLimit * maxWeeklyAttachments : photoLimit) + maxBody : urlencodedLimit;
   const tooLarge = upload === 'weekly' ? '提交内容过大。每份周报最多 5 个附件，每个附件不超过 5MB。'
     : upload === 'logo' ? '上传内容过大，Logo 图片不能超过 2 MB。' : '提交内容过长，请缩短后再试。';
   if (Number(request.headers['content-length']) > limit) throw httpError(413, tooLarge);

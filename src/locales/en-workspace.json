@@ -666,5 +666,13 @@
   "人机交互": "Human-computer interaction",
   "交叉领域": "Interdisciplinary research",
   "订阅源返回 HTTP {status}。": "Subscription returned HTTP {status}.",
-  "第 {page} / {pages} 页": "Page {page} / {pages}"
+  "第 {page} / {pages} 页": "Page {page} / {pages}",
+  "周报格式": "Report format",
+  "图文编辑": "Rich text",
+  "预览 Markdown": "Preview Markdown",
+  "返回编辑": "Back to editing",
+  "周报预览": "Report preview",
+  "选择 Markdown 后，周报的文字分项都可使用标题、列表、表格和代码块。": "Markdown supports headings, lists, tables, and code blocks in all report text fields.",
+  "可用 - 开头列出任务，下周逐项勾选。插入的图片显示在计划末尾。": "Start tasks with a hyphen to check them off next week. Inserted images appear after the plan.",
+  "附加到计划的图片": "Images attached to the plan"
 }

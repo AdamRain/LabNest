@@ -1,4 +1,5 @@
 import { topicViews } from './topics-views.mjs';
+import { weeklyMarkdownPlain } from './weekly-markdown.mjs';
 
 const stages = [
   '尚未形成有效 idea', '调研阶段', '方法构建阶段', '验证实验阶段',
@@ -377,12 +378,13 @@ export function openTopics({ db, accounts, weekly, ui }) {
       const lastWeek = new Date(Date.parse(week) - 7 * day).toISOString().slice(0, 10);
       const followup = weekly.taskProgress(studentId, lastWeek)
         .map(({ done, text }) => `${done ? '已完成' : '待完成'}　${text}`);
+      const plan = version.textFormat === 'markdown' ? weeklyMarkdownPlain(version.planMarkdown) : version.plan.join('\n');
       return [
-        version.plan.length ? ['本周工作计划', ...version.plan].join('\n') : '',
+        plan ? '本周工作计划\n' + plan : '',
         followup.length ? ['上周任务跟进', ...followup].join('\n') : ''
       ].filter(Boolean).join('\n\n');
     }
-    return version[kind];
+    return version.textFormat === 'markdown' ? weeklyMarkdownPlain(version[kind]) : version[kind];
   }
 
   function publish(user, { kind, summary }) {

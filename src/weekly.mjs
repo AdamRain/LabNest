@@ -1,6 +1,7 @@
 import { weeklyViews } from './weekly-views.mjs';
 import { openWeeklyAttachments, maxWeeklyAttachments } from './weekly-attachments.mjs';
 import { normalizePlanRich, planRichText } from './rich-text.mjs';
+import { weeklyMarkdownPlain, weeklyMarkdownTasks } from './weekly-markdown.mjs';
 
 const dayMs = 86_400_000;
 const weekMs = 7 * dayMs;
@@ -269,16 +270,35 @@ export function openWeekly({ db, accounts, ui, now = Date.now, attachments }) {
     return result;
   }
 
-  function draftContent(form, studentId) {
-    const planRich = form.richEditor === '1' ? normalizePlanRich(form.planRich) : undefined;
-    const plan = planRich ? planRichText(planRich) : limitedText(form.plan, '工作计划', 2000).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    if (plan.length > 15) throw httpError(400, '工作计划最多填写 15 项，每行一项。');
-    const progress = limitedText(form.progress, '课题进展', 1200);
+  function reportFields(form) {
     return {
-      plan, ...(planRich ? { planRich } : {}), reading: limitedText(form.reading, '论文学习', 2000),
+      plan: limitedText(form.plan, '工作计划', 2000),
+      reading: limitedText(form.reading, '论文学习', 2000),
       experiments: limitedText(form.experiments, '实验进展', 2000),
       difficulties: limitedText(form.difficulties, '遇到的困难与需要的帮助', 3000),
-      relatedTopic: topics?.weeklyProgress(studentId, form.topicId ?? '', progress) ?? null
+      progress: limitedText(form.progress, '课题进展', 1200)
+    };
+  }
+
+  function draftContent(form, studentId) {
+    if (form.textFormat !== undefined && !['plain', 'markdown'].includes(form.textFormat)) {
+      throw httpError(400, '请选择有效的周报格式。');
+    }
+    const fields = reportFields(form);
+    let planRich = form.richEditor === '1' ? normalizePlanRich(form.planRich) : undefined;
+    const markdown = form.textFormat === 'markdown';
+    if (markdown && planRich) {
+      const images = planRich.blocks.filter(block => block.type === 'image');
+      planRich = images.length ? { version: 1, blocks: images } : undefined;
+    }
+    const plan = markdown ? weeklyMarkdownTasks(fields.plan) : planRich ? planRichText(planRich)
+      : fields.plan.split('\n').map(line => line.trim()).filter(Boolean);
+    if (plan.length > 15) throw httpError(400, '工作计划最多填写 15 项，每行一项。');
+    return {
+      plan, ...(markdown ? { textFormat: 'markdown', planMarkdown: fields.plan } : {}),
+      ...(planRich ? { planRich } : {}), reading: fields.reading, experiments: fields.experiments,
+      difficulties: fields.difficulties,
+      relatedTopic: topics?.weeklyProgress(studentId, form.topicId ?? '', fields.progress) ?? null
     };
   }
 
@@ -286,7 +306,7 @@ export function openWeekly({ db, accounts, ui, now = Date.now, attachments }) {
     const submit = form.action === 'submit';
     if (!submit && form.action !== 'draft') throw httpError(400, '请选择保存草稿或提交周报。');
     const text = draftContent(form, studentId);
-    if (submit && !text.plan.length && !text.reading.trim() && !text.experiments.trim() &&
+    if (submit && !text.plan.length && !text.planMarkdown?.trim() && !text.reading.trim() && !text.experiments.trim() &&
         !text.difficulties.trim() && !text.relatedTopic?.text?.trim() && !uploads.length && !retainedIds.length) {
       throw httpError(400, '请至少填写一项周报内容或添加附件。');
     }
@@ -310,8 +330,9 @@ export function openWeekly({ db, accounts, ui, now = Date.now, attachments }) {
       };
       const previous = submit ? report?.latestVersion : report?.draft;
       if (previous) {
-        const { plan, planRich, reading, experiments, relatedTopic = null, difficulties = '', attachments = [] } = previous;
-        const comparable = { plan, ...(planRich ? { planRich } : {}), reading, experiments, difficulties, relatedTopic, attachments };
+        const { plan, textFormat, planMarkdown, planRich, reading, experiments, relatedTopic = null, difficulties = '', attachments = [] } = previous;
+        const comparable = { plan, ...(textFormat === 'markdown' ? { textFormat, planMarkdown } : {}),
+          ...(planRich ? { planRich } : {}), reading, experiments, difficulties, relatedTopic, attachments };
         if (!submit && previous.shareKinds) comparable.shareKinds = previous.shareKinds;
         if (JSON.stringify(comparable) === JSON.stringify(content)) { syncVisibility(); return; }
       }
@@ -390,6 +411,12 @@ export function openWeekly({ db, accounts, ui, now = Date.now, attachments }) {
       const week = chooseWeek(url.searchParams.get('week'));
       showStudent(state, response, week, { done: url.searchParams.get('saved'), tab: url.searchParams.get('tab') });
     }],
+    ['POST', /^\/student\/weekly\/markdown-preview$/, 'student', ({ state, response, form }) => {
+      assertStudent(state);
+      const fields = reportFields(form);
+      if (weeklyMarkdownTasks(fields.plan).length > 15) throw httpError(400, '工作计划最多填写 15 项，每行一项。');
+      html(response, views.markdownPreview(fields));
+    }],
     ['POST', /^\/student\/weekly$/, 'student', async ({ state, response, form, fields }) => {
       assertStudent(state);
       const week = chooseWeek(form.week);
@@ -455,8 +482,8 @@ export function openWeekly({ db, accounts, ui, now = Date.now, attachments }) {
     setTopics(service) { topics = service; },
     progressForTopic(topicId) {
       return sql.progress.all(Number(topicId)).map((row) => {
-        const { text, stage } = JSON.parse(row.content).relatedTopic;
-        return { studentId: row.student_id, week: row.week, text, stage };
+        const { textFormat, relatedTopic: { text, stage } } = JSON.parse(row.content);
+        return { studentId: row.student_id, week: row.week, text: textFormat === 'markdown' ? weeklyMarkdownPlain(text) : text, stage };
       });
     }
   };

@@ -179,3 +179,53 @@ test('历史周报修订与计划重排保留未改变任务的完成历史，�
   assert.match(rendered, /name="originVersionId"/);
   assert.match(rendered, /标记完成/);
 });
+
+test('Markdown 周报可预览、回填和修订，历史与教师详情渲染且只提取实际任务', async t => {
+  const f = await fixture(t);
+  const plan = [
+    '## 实验计划', '', '- **整理**数据', '- 核对样本', '', '归档日志', '',
+    '| 指标 | 数值 |', '| --- | --- |', '| 准确率 | 0.9 |', '',
+    '```text', '脚本说明', '```'
+  ].join('\n');
+  const reading = '复核 *对照实验*，保留 <mark>原始标记</mark>。';
+  const content = { textFormat: 'markdown', plan, reading, experiments: '`run_01` 已完成' };
+  const preview = await f.owner.go('/student/weekly/markdown-preview', content);
+  assert.equal(preview.response.status, 200, preview.text);
+  assert.match(preview.text, /<h2>实验计划<\/h2>/);
+  assert.match(preview.text, /<li><strong>整理<\/strong>数据<\/li>/);
+  assert.match(preview.text, /<table[\s>]/);
+  assert.match(preview.text, /<pre><code[^>]*>脚本说明/);
+  assert.match(preview.text, /<em>对照实验<\/em>/);
+  assert.doesNotMatch(preview.text, /<mark>/);
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM weekly_reports').get().total, 0);
+
+  const save = values => f.owner.go('/student/weekly', f.multipart({ ...content, ...values }));
+  const readReport = () => f.db.prepare('SELECT * FROM weekly_reports WHERE student_id=?').get(f.author.id);
+  const readVersions = () => f.db.prepare('SELECT content FROM weekly_versions WHERE report_id=? ORDER BY id').all(readReport().id)
+    .map(row => JSON.parse(row.content));
+  const draft = await save({ action: 'draft' });
+  assert.equal(draft.response.status, 303, draft.text);
+  const savedDraft = JSON.parse(readReport().draft);
+  assert.equal(savedDraft.textFormat, 'markdown');
+  assert.equal(savedDraft.planMarkdown, plan);
+  assert.deepEqual(savedDraft.plan, ['整理数据', '核对样本', '归档日志']);
+  const editor = await f.owner.go('/student/weekly');
+  assert.match(editor.text, /<textarea\b[^>]*\bname="plan"[^>]*>\n?## 实验计划/);
+  assert.match(editor.text, /复核 \*对照实验\*/);
+
+  assert.equal((await save({ revision: '1' })).response.status, 303);
+  assert.equal((await save({ revision: '2' })).response.status, 303);
+  assert.equal(readVersions().length, 1);
+  const revisedPlan = plan.replace('**整理**', '*整理*');
+  assert.equal((await save({ revision: '2', plan: revisedPlan })).response.status, 303);
+  assert.deepEqual(readVersions().map(version => version.planMarkdown), [plan, revisedPlan]);
+
+  const teacher = f.client(); await teacher.login(f.teacher);
+  for (const result of [await f.owner.go('/student/weekly?tab=history'), await teacher.go('/teacher/weekly/' + f.author.id)]) {
+    assert.equal(result.response.status, 200);
+    assert.match(result.text, /<li><strong>整理<\/strong>数据<\/li>/);
+    assert.match(result.text, /<li><em>整理<\/em>数据<\/li>/);
+    assert.match(result.text, /<code>run_01<\/code>/);
+    assert.doesNotMatch(result.text, /<mark>/);
+  }
+});
